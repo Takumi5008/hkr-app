@@ -31,15 +31,27 @@ function getBusinessMonth(d: Date): { year: number; month: number } {
 }
 
 // activation_date を月*100+日のソートキーに変換（5/25→525, 6/1→601）
-const calSortKey = (dateStr: string): number => {
-  if (!dateStr) return 99999
+// 年をまたぐ営業月（例：12月＝12/25〜1/24）でも日付順になるよう、年込みのキーにする。
+// 年が書かれていない日付は、表示中の営業月より前の月なら翌年とみなす。
+const calSortKey = (dateStr: string, baseYear: number, baseMonth: number): number => {
+  if (!dateStr) return 99999999
   const iso = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})/)
-  if (iso) return parseInt(iso[2]) * 100 + parseInt(iso[3])
+  if (iso) return parseInt(iso[1]) * 10000 + parseInt(iso[2]) * 100 + parseInt(iso[3])
   const md = dateStr.match(/^(\d{1,2})[\/月](\d{1,2})/)
-  if (md) return parseInt(md[1]) * 100 + parseInt(md[2])
+  if (md) {
+    const m = parseInt(md[1])
+    const y = m < baseMonth ? baseYear + 1 : baseYear
+    return y * 10000 + m * 100 + parseInt(md[2])
+  }
   const d = dateStr.match(/^(\d+)$/)
-  if (d) return parseInt(d[1])
-  return 99999
+  if (d) {
+    const day = parseInt(d[1])
+    // 25日以降は営業月の当月、24日以前は翌月
+    const m = day >= 25 ? baseMonth : baseMonth % 12 + 1
+    const y = day >= 25 || baseMonth < 12 ? baseYear : baseYear + 1
+    return y * 10000 + m * 100 + day
+  }
+  return 99999999
 }
 
 // 業務期間ラベル: month=5 → "5/25〜6/24"
@@ -648,7 +660,7 @@ export default function InputPage() {
                       <td colSpan={6} className="px-4 py-8 text-center text-gray-400 text-sm">データがありません</td>
                     </tr>
                   )}
-                  {[...calEntries].sort((a, b) => calSortKey(a.activation_date) - calSortKey(b.activation_date)).map((entry) => {
+                  {[...calEntries].sort((a, b) => calSortKey(a.activation_date, year, month) - calSortKey(b.activation_date, year, month)).map((entry) => {
                     const isEditing = calEditingId === entry.id
                     const bg = entry.status === '○' ? 'bg-green-50/40' : entry.status === '×' ? 'bg-red-50/40' : ''
                     return (
